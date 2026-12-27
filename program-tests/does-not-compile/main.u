@@ -1,0 +1,4 @@
+main : '{IO, Exception} ()
+main = do
+  printLine "This line is fine."
+  printLine 42

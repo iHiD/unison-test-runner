@@ -1,0 +1,8 @@
+main : '{IO, Exception} ()
+main = do Maze.run do
+  move
+  turnLeft
+  if canMove then
+    move
+  else ()
+  printLine "Finished"
