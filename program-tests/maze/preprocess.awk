@@ -3,7 +3,7 @@
 #
 #   awk -f preprocess.awk <every other .u file> main.u > <a copy of main.u>
 #
-# Each world's ability has an `atLine` request, and the script rewrites `move` on line 7 of main.u
+# Each library's ability has an `atLine` request, and the script rewrites `move` on line 7 of main.u
 # into `(let Maze.atLine 7; Maze.move)`. No line of the code moves.
 
 FILENAME !~ /(^|\/)main\.u$/ {
@@ -23,7 +23,7 @@ FILENAME !~ /(^|\/)main\.u$/ {
 
 {
 	lines[++count] = $0
-	# A name that the program defines for itself is the program's own, so only `Maze.move` is the world's then.
+	# A name that the program defines for itself is the program's own, so only `Maze.move` is the library's then.
 	if (match($0, /^[a-z_][A-Za-z0-9_'!]*/)) own[substr($0, 1, RLENGTH)] = 1
 }
 
@@ -31,7 +31,7 @@ END {
 	for (n = 1; n <= count; n++) print rewrite(lines[n], n)
 }
 
-function rewrite(text, line,    out, i, c, rest, word, name, dot, world) {
+function rewrite(text, line,    out, i, c, rest, word, name, dot, prefix) {
 	if (text ~ /^[ \t]*use[ \t]/) return text
 
 	out = ""
@@ -77,12 +77,12 @@ function rewrite(text, line,    out, i, c, rest, word, name, dot, world) {
 			word = substr(rest, 1, RLENGTH)
 			i += RLENGTH
 			name = word
-			world = ""
+			prefix = ""
 			while ((dot = index(name, ".")) > 0) {
-				world = world (world == "" ? "" : ".") substr(name, 1, dot - 1)
+				prefix = prefix (prefix == "" ? "" : ".") substr(name, 1, dot - 1)
 				name = substr(name, dot + 1)
 			}
-			if ((name in request) && (request[name] in traced) && (world == "" ? !(name in own) : world == request[name]) && out !~ /[.#]$/) {
+			if ((name in request) && (request[name] in traced) && (prefix == "" ? !(name in own) : prefix == request[name]) && out !~ /[.#]$/) {
 				out = out "(let " request[name] ".atLine " line "; " request[name] "." name ")"
 			} else {
 				out = out word
