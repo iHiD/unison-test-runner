@@ -41,6 +41,7 @@ run_program() {
         exec 3<> "${work_dir}/calls" 4<> "${work_dir}/replies"
         while IFS= read -r call <&3; do
             echo "${call}" >> "${work_dir}/received"
+            case "${call}" in @*) continue ;; esac
             case "${call}" in
                 program_started*) printf 'ok\n' >&4 ;;
                 *) printf '%b\n' "$1" >&4 ;;
@@ -77,12 +78,12 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "program_started 0,move 3,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 3,"
 check "maze, failed call: output" "$(cat "${work_dir}/output")" ""
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "program_started 0,move 3,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 3,"
 check "maze, done: exit code" "${program_exit_code}" 0
 check "maze, done: output" "$(cat "${work_dir}/output")" ""
 
