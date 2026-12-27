@@ -1,0 +1,29 @@
+-- The two pipes: calls go out on the first, and replies come back on the second.
+type Interop.Pipes = Pipes Handle Handle
+
+-- Opens both pipes and tells the caller that the program has started.
+-- A world's handler calls this once and keeps the pipes for the whole run.
+Interop.connect : '{IO, Exception} Interop.Pipes
+Interop.connect = do
+  calls = FilePath.open (FilePath (getEnv "INTEROP_CALLS")) Write
+  setBuffering calls LineBuffering
+  replies = FilePath.open (FilePath (getEnv "INTEROP_REPLIES")) Read
+  -- A program that is stopped from outside keeps the lines it printed.
+  setBuffering stdOut LineBuffering
+  pipes = Pipes calls replies
+  _ = Interop.exec pipes "program_started" 0 []
+  pipes
+
+-- Sends one call with the line of the program that made it.
+-- It returns the reply's value, or None when the program has to stop:
+-- the caller said the program is finished, or replied with an error.
+-- The world's handler then drops the rest of the program.
+-- Unison has no function that exits a program, and an exception that nothing catches is printed in the program's output.
+Interop.exec : Interop.Pipes -> Text -> Nat -> [Text] ->{IO, Exception} Optional Text
+Interop.exec pipes name line args = match pipes with
+  Pipes calls replies ->
+    putText calls (Text.join "\t" ([name, Nat.toText line] ++ args) ++ "\n")
+    match Text.split ?\t (getLine replies) with
+      ["ok"] -> Some ""
+      ["ok", value] -> Some value
+      _ -> None
