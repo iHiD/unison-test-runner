@@ -1,0 +1,39 @@
+-- The runner's events go to the engine down the same calls pipe as the program's calls,
+-- on a handle of their own, so they arrive in the order the program sent them.
+-- UCM runs a top-level value once, when the build adds it, so these refs are made then,
+-- and each run of the compiled program starts with their first values.
+-- UCM stores two definitions with the same code as one, so each ref passes its own name to the code that makes it.
+Worlds.pipe : Ref {IO} (Optional Handle)
+Worlds.pipe = unsafe.coerceAbilities (_ -> IO.ref None) "Worlds.pipe"
+
+-- The line of main.u that is running, for events that have no line of their own.
+Worlds.currentLine : Ref {IO} Nat
+Worlds.currentLine = unsafe.coerceAbilities (_ -> IO.ref 0) "Worlds.currentLine"
+
+Worlds.escape : Text -> Text
+Worlds.escape text =
+  text
+    |> Text.replaceAll "\\" "\\\\"
+    |> Text.replaceAll "\t" "\\t"
+    |> Text.replaceAll "\n" "\\n"
+    |> Text.replaceAll "\r" "\\r"
+
+-- Sends one event, such as ["@line_started", "7"].
+-- The first event opens the pipe. If it can't be opened, the event is dropped and the program carries on.
+Worlds.send : [Text] ->{IO} ()
+Worlds.send fields =
+  event = Text.join "\t" fields ++ "\n"
+  _ = catchAll do
+    pipe = match Ref.read Worlds.pipe with
+      Some pipe -> pipe
+      None ->
+        pipe = FilePath.open (FilePath (getEnv "INTEROP_CALLS")) Write
+        setBuffering pipe LineBuffering
+        Ref.write Worlds.pipe (Some pipe)
+        pipe
+    putText pipe event
+  ()
+
+-- Sends an event from any code, pure functions included, so the build can add it to any line.
+Worlds.emit : [Text] -> ()
+Worlds.emit fields = unsafe.coerceAbilities Worlds.send fields

@@ -64,12 +64,17 @@ The script runs it over the libraries and `main.u`, and builds what it prints in
 `main.u` is built first as it was written, so UCM's errors show the program's own text.
 If the changed code doesn't compile, the program built from the code as it was written is used.
 
+The build also makes a copy of `main.u` in which each `printLine` and `print` knows its line, and builds that copy in its place.
+`bin/worlds/stdout.awk` writes the copy, with `printLine` on line 7 rewritten into `(Worlds.printLine 7)`, from `bin/worlds/stdout.u`.
+`Worlds.printLine` sends the text on the calls pipe as `@stdout_written`, with its line, in place of printing it.
+A write that doesn't go through those two, such as `putText stdOut`, still reaches the output.
+
 `./bin/run-program.sh <program-dir>` runs the built program once with `ucm run.compiled`.
 The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.stdout_per_line`, separated by tabs.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 
