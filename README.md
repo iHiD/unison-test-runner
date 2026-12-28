@@ -64,12 +64,19 @@ The script runs it over the libraries and `main.u`, and builds what it prints in
 `main.u` is built first as it was written, so UCM's errors show the program's own text.
 If the changed code doesn't compile, the program built from the code as it was written is used.
 
+The build also makes a copy of `main.u` that sends each line it runs and each variable it sets, and builds that copy in its place.
+`bin/worlds/lines.awk` writes the copy, with a call to the tracer in `bin/worlds/lines.u` on a line of its own before each statement.
+A compiled Unison program keeps no line numbers, so the new lines change nothing that a student sees.
+If the copy doesn't compile, the build uses the program without it, and `bin/run-program.sh` doesn't announce `programs.executed_lines`.
+
 `./bin/run-program.sh <program-dir>` runs the built program once with `ucm run.compiled`.
 The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+The tracer sends `@line_started` and `@variable_changed` on the same pipe, on a handle of its own, so they arrive in order with the program's calls.
+After 10,000 lines it sends `@lines_stopped` and stops sending lines.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

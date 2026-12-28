@@ -1,6 +1,11 @@
-@launched	tests.results_per_test	programs.stdout
+@launched	tests.results_per_test	programs.stdout	programs.executed_lines
 program_started	0
+@line_started	3
 move	3
+@line_started	4
 turn_left	4
+@line_started	5
 can_move	5
+@line_started	6
 move	6
+@line_started	8
