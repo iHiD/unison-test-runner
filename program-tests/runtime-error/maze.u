@@ -1,0 +1,30 @@
+-- Each of the maze's functions is a request of this ability, so a program names it with no brackets, as in `move`.
+-- `atLine` gives the next request the line of the program that makes it.
+-- The build writes it in front of each request in main.u, so every call carries its line.
+ability Maze where
+  move : ()
+  turnLeft : ()
+  canMove : Boolean
+  atLine : Nat -> ()
+
+-- Runs a program in the maze: it passes each request to the caller and gives the program the reply.
+-- When a reply says the program has to stop, the rest of the program is dropped.
+Maze.run : '{g, Maze} a ->{g, IO, Exception} ()
+Maze.run program =
+  interopPipes = Interop.connect()
+  go interopLine = cases
+    { _ } -> ()
+    { Maze.atLine next -> resume } -> handle resume() with go next
+    { Maze.move -> resume } ->
+      match Interop.exec interopPipes "move" interopLine [] with
+        Some _ -> handle resume () with go 0
+        None -> ()
+    { Maze.turnLeft -> resume } ->
+      match Interop.exec interopPipes "turn_left" interopLine [] with
+        Some _ -> handle resume () with go 0
+        None -> ()
+    { Maze.canMove -> resume } ->
+      match Interop.exec interopPipes "can_move" interopLine [] with
+        Some value -> handle resume (value == "true") with go 0
+        None -> ()
+  handle program() with go 0

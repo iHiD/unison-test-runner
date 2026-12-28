@@ -9,7 +9,9 @@
 # Output:
 # Nothing if the program compiles.
 # Otherwise UCM's error on the error output, with the line of the code it is about, and exit code 1.
+# The error also goes down the calls pipe as @error_raised.
 # The built program is left in the folder as build/program.uc.
+# If it sends the error that ends it as @error_raised, build/features names programs.structured_errors for bin/run-program.sh.
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -20,12 +22,14 @@ if [ -z "$1" ]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.structured_errors\n' > "${INTEROP_CALLS}"
 fi
+
+worlds_dir=$(cd "$(dirname "$0")/worlds" && pwd) || exit 1
 
 cd "$1" || exit 1
 mkdir -p build || exit 1
-rm -f build/program.uc build/plain.uc build/traced.uc build/build.output.md
+rm -f build/program.uc build/plain.uc build/traced.uc build/caught.uc build/build.output.md build/features
 
 if [ ! -f main.u ]; then
     echo "$1 has no main.u." >&2
@@ -68,19 +72,41 @@ done
         echo 'scratch/main> update'
         echo 'scratch/main> compile main build/traced'
     fi
+    # Worlds.main runs main, and sends the failure that ends it as @error_raised.
+    # It goes last, so it runs the main above it.
+    cat "${worlds_dir}/events.u" "${worlds_dir}/errors.u" > build/errors.u
+    echo 'scratch/main> load build/errors.u'
+    echo 'scratch/main> add'
+    echo 'scratch/main> compile Worlds.main build/caught'
     echo '```'
 } > build/build.md
 
 ucm transcript.fork build/build.md --codebase "${codebase}" > build/build.log 2>&1
 
-# If the changed main.u doesn't compile, the program built from the code as it was written is used.
-if [ -f build/traced.uc ]; then
+# If a later build doesn't compile, the program built before it is used.
+if [ -f build/caught.uc ]; then
+    mv build/caught.uc build/program.uc
+    rm -f build/plain.uc build/traced.uc
+    printf '\tprograms.structured_errors' > build/features
+elif [ -f build/traced.uc ]; then
     mv build/traced.uc build/program.uc
     rm build/plain.uc
 elif [ -f build/plain.uc ]; then
     mv build/plain.uc build/program.uc
 elif [ -f build/build.output.md ]; then
-    awk 'found && !/^```/ { print } /^The transcript failed due to an error/ { found = 1 }' build/build.output.md >&2
+    awk 'found && !/^```/ { print } /^The transcript failed due to an error/ { found = 1 }' build/build.output.md > build/error.txt
+    cat build/error.txt >&2
+    if [ -n "${INTEROP_CALLS:-}" ]; then
+        # An interactive UCM shows the code that the error is about in colour, which gives the error's columns.
+        {
+            if [ -n "${libraries}" ]; then
+                echo 'load build/library.u'
+                echo 'add'
+            fi
+            echo 'load main.u'
+        } | UNISON_LSP_ENABLED=false ucm --codebase "${codebase}" > build/coloured.txt 2>&1
+        awk -f "${worlds_dir}/compile-error.awk" build/error.txt build/coloured.txt >> "${INTEROP_CALLS}"
+    fi
     exit 1
 else
     cat build/build.log >&2
