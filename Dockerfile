@@ -19,5 +19,6 @@ RUN echo "lib.install @unison/json/releases/1.3.5" | /usr/local/bin/ucm -c /opt/
 
 WORKDIR /opt/test-runner
 COPY . .
+RUN bin/worlds/install.sh
 
 ENTRYPOINT ["/opt/test-runner/bin/run.sh"]

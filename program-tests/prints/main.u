@@ -1,0 +1,13 @@
+greet : Text -> Text
+greet name =
+  printLine ("making a greeting for " ++ name)
+  "hello " ++ name
+
+main : '{IO, Exception} ()
+main = do Maze.run do
+  printLine (greet "maze")
+  move
+  print "no new line; "
+  IO.console.printLine "tab\there -- not a comment"
+  List.foreach printLine ["a", "b"]
+  putText stdOut "straight to stdout\n"
