@@ -91,6 +91,13 @@ check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launche
 check "maze, done: exit code" "${program_exit_code}" 0
 check "maze, done: output" "$(cat "${work_dir}/output")" ""
 
+echo "own-run: a program that the error catcher can't build runs without it"
+build_program program-tests/own-run
+check "own-run: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "own-run: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 5,"
+check "own-run: output" "$(cat "${work_dir}/output")" "3"
+
 echo "does-not-compile: UCM's error comes back from the build"
 build_program program-tests/does-not-compile
 check "does-not-compile: build exit code" "${build_exit_code}" 1

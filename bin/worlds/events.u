@@ -1,6 +1,6 @@
 -- The runner's events go to the engine down the same calls pipe as the program's calls,
 -- on a handle of their own, so they arrive in the order the program sent them.
--- UCM runs a top-level value once, when the build adds it, so these refs are made then,
+-- UCM runs a top-level value once, when bin/worlds/install.sh adds it, so these refs are made then,
 -- and each run of the compiled program starts with their first values.
 -- UCM stores two definitions with the same code as one, so each ref passes its own name to the code that makes it.
 Worlds.pipe : Ref {IO} (Optional Handle)

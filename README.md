@@ -63,11 +63,15 @@ It prints nothing if the program compiles.
 Unison gives a function no way to learn the line it was called from.
 A library that needs the line can put `preprocess.awk` in the folder.
 The script runs it over the libraries and `main.u`, and builds what it prints in place of `main.u`.
-`main.u` is built first as it was written, so UCM's errors show the program's own text.
+UCM loads `main.u` as it was written first, so its errors show the program's own text.
 If the changed code doesn't compile, the program built from the code as it was written is used.
 
-The build compiles `Worlds.main` from `bin/worlds/errors.u` in place of `main`.
-`Worlds.main` runs `main`, and if a failure ends it, sends the failure on the calls pipe as `@error_raised`, with its type, such as `ArithmeticFailure`, and its message.
+The build compiles `Worlds.main` in place of `main`.
+`Worlds.main` runs `main` with `Worlds.run` from `bin/worlds/errors.u`, and if a failure ends it, sends the failure on the calls pipe as `@error_raised`, with its type, such as `ArithmeticFailure`, and its message.
+The Dockerfile adds the library in `bin/worlds` to the image's codebase with `bin/worlds/install.sh`, so a build doesn't load it again.
+`bin/worlds/install.sh` explains where it goes, so that `main.u` loads as it would without it.
+Each compile takes UCM a while, so the build compiles only the copy of `main.u` with every feature.
+If that copy doesn't compile, a second transcript builds the program without it.
 A compiled Unison program has no line numbers, so the error has no line.
 
 `./bin/run-program.sh <program-dir>` runs the built program once with `ucm run.compiled`.

@@ -1,7 +1,5 @@
--- The build loads this after main.u and compiles Worlds.main in place of main,
+-- The build compiles `Worlds.main = do Worlds.run main` in place of main,
 -- so an error that ends the program reaches the engine as data.
-Worlds.main : '{IO} ()
-Worlds.main = do Worlds.run main
 
 -- Runs the program, and sends the failure that ends it, if any, as @error_raised.
 -- A failure has no line, so the error has the line that was running, when the build traces lines.

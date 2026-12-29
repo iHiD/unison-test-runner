@@ -29,7 +29,7 @@ worlds_dir=$(cd "$(dirname "$0")/worlds" && pwd) || exit 1
 
 cd "$1" || exit 1
 mkdir -p build || exit 1
-rm -f build/program.uc build/plain.uc build/traced.uc build/caught.uc build/build.output.md build/features
+rm -f build/program.uc build/plain.uc build/traced.uc build/caught.uc build/build.output.md build/fallback.output.md build/features
 
 if [ ! -f main.u ]; then
     echo "$1 has no main.u." >&2
@@ -53,48 +53,79 @@ for file in *.u; do
     fi
 done
 
+# Unison gives a function no way to learn the line it was called from.
+# A library that needs the line can put preprocess.awk in the folder.
+# It gets the libraries and main.u, and prints the main.u to build in its place.
+# shellcheck disable=SC2086
+if [ -f preprocess.awk ] && awk -f preprocess.awk -- ${libraries} main.u > build/main.u && ! cmp -s main.u build/main.u; then
+    preprocessed=true
+else
+    preprocessed=false
+    cp main.u build/main.u
+fi
+
+# Worlds.main runs main, and sends the failure that ends it as @error_raised.
+# The Dockerfile adds the rest of bin/worlds to the image's codebase, so the copy brings only Worlds.main.
 {
-    echo '```ucm'
+    cat build/main.u
+    printf '\nWorlds.main : %s{IO} ()\nWorlds.main = do Worlds.run main\n' "'"
+} > build/caught.u
+
+# Loads the libraries, then main.u as it was written, so UCM's errors show the program's own text.
+load_program() {
     if [ -n "${libraries}" ]; then
         echo 'scratch/main> load build/library.u'
         echo 'scratch/main> add'
     fi
     echo 'scratch/main> load main.u'
-    echo 'scratch/main> add'
-    echo 'scratch/main> compile main build/plain'
-    # Unison gives a function no way to learn the line it was called from.
-    # A library that needs the line can put preprocess.awk in the folder.
-    # It gets the libraries and main.u, and prints the main.u to build in its place.
-    # main.u is built first as it was written, so UCM's errors show the program's own text.
-    # shellcheck disable=SC2086
-    if [ -f preprocess.awk ] && awk -f preprocess.awk -- ${libraries} main.u > build/main.u && ! cmp -s main.u build/main.u; then
-        echo 'scratch/main> load build/main.u'
-        echo 'scratch/main> update'
-        echo 'scratch/main> compile main build/traced'
-    fi
-    # Worlds.main runs main, and sends the failure that ends it as @error_raised.
-    # It goes last, so it runs the main above it.
-    cat "${worlds_dir}/events.u" "${worlds_dir}/errors.u" > build/errors.u
-    echo 'scratch/main> load build/errors.u'
+}
+
+# Each compile takes UCM a while, so the build compiles only the copy with every feature.
+# It goes in a block of its own, so the output shows whether main.u loaded.
+{
+    echo '```ucm'
+    load_program
+    echo '```'
+    echo
+    echo '```ucm'
+    echo 'scratch/main> move.namespace lib.runner.lib.worlds lib.worlds'
+    echo 'scratch/main> load build/caught.u'
     echo 'scratch/main> add'
     echo 'scratch/main> compile Worlds.main build/caught'
     echo '```'
 } > build/build.md
 
 ucm transcript.fork build/build.md --codebase "${codebase}" > build/build.log 2>&1
+output=build/build.output.md
 
-# If a later build doesn't compile, the program built before it is used.
+# If main.u loads but the copy doesn't compile, a second transcript builds main.u, then the copy made by preprocess.awk.
+if [ ! -f build/caught.uc ] && grep -q '^scratch/main> load build/caught.u' "${output}" 2> /dev/null; then
+    {
+        echo '```ucm'
+        load_program
+        echo 'scratch/main> add'
+        echo 'scratch/main> compile main build/plain'
+        if [ "${preprocessed}" = true ]; then
+            echo 'scratch/main> load build/main.u'
+            echo 'scratch/main> update'
+            echo 'scratch/main> compile main build/traced'
+        fi
+        echo '```'
+    } > build/fallback.md
+    ucm transcript.fork build/fallback.md --codebase "${codebase}" >> build/build.log 2>&1
+    output=build/fallback.output.md
+fi
+
 if [ -f build/caught.uc ]; then
     mv build/caught.uc build/program.uc
-    rm -f build/plain.uc build/traced.uc
     printf '\tprograms.structured_errors' > build/features
 elif [ -f build/traced.uc ]; then
     mv build/traced.uc build/program.uc
     rm build/plain.uc
 elif [ -f build/plain.uc ]; then
     mv build/plain.uc build/program.uc
-elif [ -f build/build.output.md ]; then
-    awk 'found && !/^```/ { print } /^The transcript failed due to an error/ { found = 1 }' build/build.output.md > build/error.txt
+elif [ -f "${output}" ]; then
+    awk 'found && !/^```/ { print } /^The transcript failed due to an error/ { found = 1 }' "${output}" > build/error.txt
     cat build/error.txt >&2
     if [ -n "${INTEROP_CALLS:-}" ]; then
         # An interactive UCM shows the code that the error is about in colour, which gives the error's columns.
