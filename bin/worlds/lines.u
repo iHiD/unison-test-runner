@@ -1,0 +1,78 @@
+-- The build's copy of main.u calls these on lines of their own, such as `_ = Worlds.line 7`.
+-- They are pure, so the copy can call them in any function without changing its type.
+
+Worlds.linesStarted : Ref {IO} Nat
+Worlds.linesStarted = unsafe.coerceAbilities (_ -> IO.ref 0) "Worlds.linesStarted"
+
+-- The constructors of the program's types and base's, by the hash that a compiled program shows.
+-- bin/worlds/install.sh and the build write them to build/names.tsv, and the first value that needs them reads it.
+Worlds.names : Ref {IO} (Optional [(Text, Text)])
+Worlds.names = unsafe.coerceAbilities (_ -> IO.ref None) "Worlds.names"
+
+Worlds.lineLimit : Nat
+Worlds.lineLimit = 10000
+
+Worlds.lineIO : Nat ->{IO} ()
+Worlds.lineIO line =
+  Ref.write Worlds.currentLine line
+  count = Ref.read Worlds.linesStarted + 1
+  Ref.write Worlds.linesStarted count
+  if count <= Worlds.lineLimit then Worlds.send ["@line_started", Nat.toText line]
+  else if count == Worlds.lineLimit + 1 then Worlds.send ["@lines_stopped", Nat.toText line]
+  else ()
+
+Worlds.line : Nat -> ()
+Worlds.line line = unsafe.coerceAbilities Worlds.lineIO line
+
+-- Sends a line, then runs the code on it, such as the condition of an `else if`.
+Worlds.at : Nat -> '{g} a ->{g} a
+Worlds.at line code =
+  _ = Worlds.line line
+  code()
+
+Worlds.readNames : '{IO} [(Text, Text)]
+Worlds.readNames = do
+  match Ref.read Worlds.names with
+    Some names -> names
+    None ->
+      read = do
+        Text.split ?\n (FilePath.readFileUtf8 (FilePath "build/names.tsv"))
+          |> List.filterMap (row -> match Text.split ?\t row with
+            [hash, name] -> Some (hash, name)
+            _ -> None)
+      names = match catchAll read with
+        Right names -> names
+        Left _ -> []
+      -- The longest hash goes first, so #abc#1 doesn't replace the start of #abc#10.
+      sorted = List.reverse (List.sortBy (pair -> Text.size (at1 pair)) names)
+      Ref.write Worlds.names (Some sorted)
+      sorted
+
+-- Shows a value as Unison code, on one line, with names in place of hashes.
+-- A compiled program shows a constructor by its hash, such as #nirp5os0q6#0 for Some.
+Worlds.show : a ->{IO} Text
+Worlds.show value =
+  shown = Debug.toDebugText value
+  oneLine =
+    if Text.contains "\n" shown then
+      Text.split ?\n shown
+        |> List.map Text.trim
+        |> Text.join " "
+        |> Text.replaceAll "( " "("
+        |> Text.replaceAll "[ " "["
+        |> Text.replaceAll " , " ", "
+        |> Text.replaceAll " )" ")"
+        |> Text.replaceAll " ]" "]"
+    else shown
+  if Text.contains "#" oneLine then
+    List.foldLeft (text pair -> Text.replaceAll (at1 pair) (at2 pair) text) oneLine (Worlds.readNames())
+  else oneLine
+
+Worlds.varIO : Nat -> Text -> a ->{IO} ()
+Worlds.varIO line name value =
+  if Ref.read Worlds.linesStarted <= Worlds.lineLimit then
+    Worlds.send ["@variable_changed", Nat.toText line, name, Worlds.escape (Worlds.show value)]
+  else ()
+
+Worlds.var : Nat -> Text -> a -> ()
+Worlds.var line name value = unsafe.coerceAbilities (_ -> Worlds.varIO line name value) ()

@@ -21,14 +21,15 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+cd "$1" || exit 1
+
 # The program inherits this open end of the calls pipe, so a caller that reads
 # the pipe until it closes also reads the program's calls.
+# bin/build-program.sh leaves the features that only some builds have in build/features.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' >&9
+    printf '@launched\ttests.results_per_test\tprograms.stdout%s\n' "$(cat build/features 2> /dev/null)" >&9
 fi
-
-cd "$1" || exit 1
 
 if [ ! -f build/program.uc ]; then
     echo "$1 has no built program. Run bin/build-program.sh first." >&2

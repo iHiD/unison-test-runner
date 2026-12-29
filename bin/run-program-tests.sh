@@ -40,7 +40,8 @@ run_program() {
     (
         exec 3<> "${work_dir}/calls" 4<> "${work_dir}/replies"
         while IFS= read -r call <&3; do
-            echo "${call}" >> "${work_dir}/received"
+            [ "${call}" = "end of calls" ] && break
+            printf '%s\n' "${call}" >> "${work_dir}/received"
             case "${call}" in @*) continue ;; esac
             case "${call}" in
                 program_started*) printf 'ok\n' >&4 ;;
@@ -52,8 +53,9 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
-    wait "${caller}" 2> /dev/null
+    # The caller reads what the program sent before this line, then stops.
+    echo "end of calls" > "${work_dir}/calls"
+    wait "${caller}"
 }
 
 check() {
@@ -78,14 +80,30 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 3,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.executed_lines,program_started 0,@line_started 3,move 3,"
 check "maze, failed call: output" "$(cat "${work_dir}/output")" ""
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 3,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout programs.executed_lines,program_started 0,@line_started 3,move 3,"
 check "maze, done: exit code" "${program_exit_code}" 0
 check "maze, done: output" "$(cat "${work_dir}/output")" ""
+
+echo "lines: comparing the start of the calls to expected_calls.txt"
+build_program program-tests/lines
+check "lines: build exit code" "${build_exit_code}" 0
+run_program 'ok\ttrue'
+head -n "$(wc -l < program-tests/lines/expected_calls.txt)" "${work_dir}/received" | diff - program-tests/lines/expected_calls.txt || exit_code=1
+check "lines: lines sent" "$(grep -c '^@line_started' "${work_dir}/received")" 10000
+check "lines: last call" "$(tail -n 1 "${work_dir}/received")" "$(printf '@lines_stopped\t16')"
+check "lines: output" "$(cat "${work_dir}/output")" "Finished"
+
+echo "own-worlds: a program that the line tracer can't build runs without it"
+build_program program-tests/own-worlds
+check "own-worlds: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "own-worlds: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 5,"
+check "own-worlds: output" "$(cat "${work_dir}/output")" "3"
 
 echo "does-not-compile: UCM's error comes back from the build"
 build_program program-tests/does-not-compile
