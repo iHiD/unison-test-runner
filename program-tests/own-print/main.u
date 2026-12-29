@@ -1,0 +1,6 @@
+Worlds.printLine = 3
+
+main : '{IO, Exception} ()
+main = do Maze.run do
+  move
+  printLine (Nat.toText Worlds.printLine)

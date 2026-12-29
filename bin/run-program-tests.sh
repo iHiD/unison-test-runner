@@ -96,6 +96,13 @@ run_program 'ok'
 diff "${work_dir}/received" program-tests/prints/expected_calls.txt || exit_code=1
 check "prints: output" "$(cat "${work_dir}/output")" "straight to stdout"
 
+echo "own-print: a program that the print tracer can't build runs without it"
+build_program program-tests/own-print
+check "own-print: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "own-print: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test programs.stdout,program_started 0,move 5,"
+check "own-print: output" "$(cat "${work_dir}/output")" "3"
+
 echo "does-not-compile: UCM's error comes back from the build"
 build_program program-tests/does-not-compile
 check "does-not-compile: build exit code" "${build_exit_code}" 1
