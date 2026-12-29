@@ -1,4 +1,4 @@
-@launched	tests.results_per_test	programs.stdout
+@launched	tests.results_per_test	programs.stdout	programs.structured_errors
 program_started	0
 move	3
 turn_left	4

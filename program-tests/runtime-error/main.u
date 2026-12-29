@@ -1,0 +1,6 @@
+main : '{IO, Exception} ()
+main = do Maze.run do
+  move
+  printLine "before"
+  n = 0
+  printLine (Nat.toText (10 / n))

@@ -21,18 +21,29 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+cd "$1" || exit 1
+
 # The program inherits this open end of the calls pipe, so a caller that reads
 # the pipe until it closes also reads the program's calls.
+# bin/build-program.sh leaves the features that only some builds have in build/features.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' >&9
+    printf '@launched\ttests.results_per_test\tprograms.stdout%s\n' "$(cat build/features 2> /dev/null)" >&9
 fi
-
-cd "$1" || exit 1
 
 if [ ! -f build/program.uc ]; then
     echo "$1 has no built program. Run bin/build-program.sh first." >&2
     exit 1
 fi
 
-exec ucm run.compiled build/program.uc
+# A Unison program has no way to end with an exit code.
+# A program that sends its failure as @error_raised writes to this file, and the script then exits with 1.
+WORLDS_FAILED=$(mktemp) || exit 1
+export WORLDS_FAILED
+ucm run.compiled build/program.uc
+exit_code=$?
+if [ "${exit_code}" -eq 0 ] && [ -s "${WORLDS_FAILED}" ]; then
+    exit_code=1
+fi
+rm "${WORLDS_FAILED}"
+exit "${exit_code}"
