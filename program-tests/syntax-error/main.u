@@ -1,0 +1,5 @@
+main : '{IO, Exception} ()
+main = do Maze.run do
+  move
+  x = = 3
+  printLine "x"

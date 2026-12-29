@@ -1,0 +1,43 @@
+-- The build compiles `Worlds.main = do Worlds.run main` in place of main,
+-- so an error that ends the program reaches the engine as data.
+
+-- Runs the program, and sends the failure that ends it, if any, as @error_raised.
+-- A failure has no line, so the error has the line that was running, when the build traces lines.
+Worlds.run : '{IO, Exception} () ->{IO} ()
+Worlds.run program = match catchAll program with
+  Right _ -> ()
+  Left (Failure kind message value) ->
+    line = Ref.read Worlds.currentLine
+    Worlds.send
+      [ "@error_raised"
+      , "runtime"
+      , if line == 0 then "" else Nat.toText line
+      , Worlds.failureName kind
+      , Worlds.escape (Worlds.failureMessage message value)
+      ]
+    Worlds.fail()
+
+-- `bug x` fails with the message "builtin.bug", so the message shows x.
+Worlds.failureMessage : Text -> Any -> Text
+Worlds.failureMessage message value =
+  if message == "builtin.bug" then
+    shown = Debug.toDebugText value
+    if Text.startsWith "##Any.Any " shown then Text.drop 10 shown else shown
+  else message
+
+Worlds.failureName : Link.Type -> Text
+Worlds.failureName kind =
+  if kind === typeLink ArithmeticFailure then "ArithmeticFailure"
+  else if kind === typeLink RuntimeFailure then "RuntimeFailure"
+  else if kind === typeLink MiscFailure then "MiscFailure"
+  else if kind === typeLink IOFailure then "IOFailure"
+  else if kind === typeLink ArrayFailure then "ArrayFailure"
+  else if kind === typeLink Generic then "Generic"
+  else ""
+
+-- Unison has no function that ends a program with an exit code,
+-- so bin/run-program.sh exits with 1 if the program writes to the file in WORLDS_FAILED.
+Worlds.fail : '{IO} ()
+Worlds.fail = do
+  _ = catchAll do FilePath.writeFile (FilePath (getEnv "WORLDS_FAILED")) (Text.toUtf8 "failed\n")
+  ()

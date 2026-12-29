@@ -56,6 +56,8 @@ A caller that runs one program several times builds it once, so building and run
 `main.u` defines `main`, and every other `.u` file in the folder is a library that UCM loads before it.
 The build works on a copy of the image's codebase, so a program can use the `base` and `json` libraries, as a solution can.
 If the program doesn't compile, the script prints UCM's error on the error output, with the line of the code it is about, and exits with 1.
+It also sends the error on the calls pipe as `@error_raised`, with its line, its columns and UCM's words.
+`bin/worlds/compile-error.awk` reads the columns from the colours that an interactive UCM prints, and gives the kind `syntax` to an error from UCM's parser.
 It prints nothing if the program compiles.
 
 Unison gives a function no way to learn the line it was called from.
@@ -64,21 +66,30 @@ The script runs it over the libraries and `main.u`, and builds what it prints in
 UCM loads `main.u` as it was written first, so its errors show the program's own text.
 If the changed code doesn't compile, the program built from the code as it was written is used.
 
-The build also makes a copy of `main.u` that sends each line it runs and each variable it sets, and builds that copy in its place.
-`bin/worlds/lines.awk` writes the copy, with a call to the tracer in `bin/worlds/lines.u` on a line of its own before each statement.
+The build compiles `Worlds.main` in place of `main`.
+`Worlds.main` runs `main` with `Worlds.run` from `bin/worlds/errors.u`, and if a failure ends it, sends the failure on the calls pipe as `@error_raised`, with its type, such as `ArithmeticFailure`, its message, and the line that was running.
+
+The build also makes a copy of `main.u` in which each `printLine` and `print` knows its line.
+`bin/worlds/stdout.awk` writes the copy, with `printLine` on line 7 rewritten into `(Worlds.printLine 7)`, from `bin/worlds/stdout.u`.
+`Worlds.printLine` sends the text on the calls pipe as `@stdout_written`, with its line, in place of printing it.
+A write that doesn't go through those two, such as `putText stdOut`, still reaches the output.
+
+From that copy, the build makes one more that sends each line it runs and each variable it sets, and builds it in place of `main.u`.
+`bin/worlds/lines.awk` writes it, with a call to the tracer in `bin/worlds/lines.u` on a line of its own before each statement.
 A compiled Unison program keeps no line numbers, so the new lines change nothing that a student sees.
-If the copy doesn't compile, the build uses the program without it, and `bin/run-program.sh` doesn't announce `programs.executed_lines`.
 The Dockerfile adds the library in `bin/worlds` to the image's codebase with `bin/worlds/install.sh`, so a build doesn't load it again.
 `bin/worlds/install.sh` explains where it goes, so that `main.u` loads as it would without it.
-Each compile takes UCM a while, so the build compiles only the copy of `main.u` with every feature.
-If that copy doesn't compile, a second transcript builds the program without it.
+Each compile takes UCM a while, so the build compiles only the last copy.
+If it doesn't compile, a second transcript builds the copies before it, and the build uses the last one that compiles.
+`bin/run-program.sh` announces only the features of the copy it runs.
 
 `./bin/run-program.sh <program-dir>` runs the built program once with `ucm run.compiled`.
 The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
-The program's output, error output and exit code are its own.
+The program's output and error output are its own.
+Its exit code is its own too, apart from a program that sent its failure as `@error_raised`, which exits with 1.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout`, `programs.executed_lines`, `programs.structured_errors` and `programs.stdout_per_line`, separated by tabs.
 The tracer sends `@line_started` and `@variable_changed` on the same pipe, on a handle of its own, so they arrive in order with the program's calls.
 After 10,000 lines it sends `@lines_stopped` and stops sending lines.
 

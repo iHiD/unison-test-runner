@@ -9,8 +9,10 @@
 # Output:
 # Nothing if the program compiles.
 # Otherwise UCM's error on the error output, with the line of the code it is about, and exit code 1.
+# The error also goes down the calls pipe as @error_raised.
 # The built program is left in the folder as build/program.uc.
-# If it sends the lines it runs, build/features names programs.executed_lines for bin/run-program.sh.
+# build/features names the features of that build for bin/run-program.sh,
+# because a build that falls back to an earlier copy of main.u has fewer.
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -21,14 +23,14 @@ if [ -z "$1" ]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\tprograms.structured_errors\tprograms.stdout_per_line\n' > "${INTEROP_CALLS}"
 fi
 
 worlds_dir=$(cd "$(dirname "$0")/worlds" && pwd) || exit 1
 
 cd "$1" || exit 1
 mkdir -p build || exit 1
-rm -f build/program.uc build/plain.uc build/traced.uc build/lines.uc build/build.output.md build/fallback.output.md build/names.tsv build/features
+rm -f build/program.uc build/plain.uc build/traced.uc build/printed.uc build/lines.uc build/build.output.md build/fallback.output.md build/names.tsv build/features
 
 if [ ! -f main.u ]; then
     echo "$1 has no main.u." >&2
@@ -63,14 +65,26 @@ else
     cp main.u build/main.u
 fi
 
-# A copy that also sends each line it runs and each variable it sets, built from the copy above.
+# The Dockerfile adds bin/worlds to the image's codebase, so the copies below only call it.
+# Worlds.main runs main, and sends the failure that ends it as @error_raised.
+# Each copy brings its own Worlds.main, for the main in that copy.
+entry() {
+    printf '\nWorlds.main : %s{IO} ()\nWorlds.main = do Worlds.run main\n' "'"
+}
+
+# A copy in which each print sends its text with its line, built from the copy above.
+# bin/worlds/stdout.awk explains how.
+awk -f "${worlds_dir}/stdout.awk" build/main.u > build/printed.u
+
+# A copy that also sends each line it runs and each variable it sets.
 # bin/worlds/lines.awk explains how.
-# The Dockerfile adds bin/worlds to the image's codebase, so the copy only calls it.
-if awk -f "${worlds_dir}/lines.awk" build/main.u > build/lines.u 2> build/lines.log; then
+if awk -f "${worlds_dir}/lines.awk" build/printed.u > build/lines.u 2> build/lines.log; then
     lines=true
+    entry >> build/lines.u
 else
     lines=false
 fi
+entry >> build/printed.u
 
 # Loads the libraries, then main.u as it was written, so UCM's errors show the program's own text.
 load_program() {
@@ -94,7 +108,7 @@ if [ "${lines}" = true ]; then
         echo 'scratch/main> move.namespace lib.runner.lib.worlds lib.worlds'
         echo 'scratch/main> load build/lines.u'
         echo 'scratch/main> add'
-        echo 'scratch/main> compile main build/lines'
+        echo 'scratch/main> compile Worlds.main build/lines'
         # A compiled program shows a constructor by its hash, so the build looks up the hash of each of the program's own.
         # bin/worlds/install.sh looks up base's.
         # A name that UCM doesn't know stops the transcript here, after the program is built.
@@ -105,7 +119,7 @@ if [ "${lines}" = true ]; then
 fi
 
 # If lines.awk couldn't make the copy, or main.u loads but the copy doesn't compile,
-# a second transcript builds main.u, then the copy made by preprocess.awk.
+# a second transcript builds main.u, then each copy before the last, and the build uses the last that compiles.
 if [ "${lines}" = false ] || { [ ! -f build/lines.uc ] && grep -q '^scratch/main> load build/lines.u' "${output}" 2> /dev/null; }; then
     {
         echo '```ucm'
@@ -117,6 +131,10 @@ if [ "${lines}" = false ] || { [ ! -f build/lines.uc ] && grep -q '^scratch/main
             echo 'scratch/main> update'
             echo 'scratch/main> compile main build/traced'
         fi
+        echo 'scratch/main> move.namespace lib.runner.lib.worlds lib.worlds'
+        echo 'scratch/main> load build/printed.u'
+        echo 'scratch/main> update'
+        echo 'scratch/main> compile Worlds.main build/printed'
         echo '```'
     } > build/fallback.md
     ucm transcript.fork build/fallback.md --codebase "${codebase}" >> build/build.log 2>&1
@@ -125,16 +143,32 @@ fi
 
 if [ -f build/lines.uc ]; then
     mv build/lines.uc build/program.uc
-    printf '\tprograms.executed_lines' > build/features
+    printf '\tprograms.executed_lines\tprograms.structured_errors\tprograms.stdout_per_line' > build/features
     cp /opt/test-runner/tmp/names.tsv build/names.tsv
     awk -f "${worlds_dir}/names.awk" build/build.output.md >> build/names.tsv
+elif [ -f build/printed.uc ]; then
+    mv build/printed.uc build/program.uc
+    rm -f build/plain.uc build/traced.uc
+    printf '\tprograms.structured_errors\tprograms.stdout_per_line' > build/features
 elif [ -f build/traced.uc ]; then
     mv build/traced.uc build/program.uc
     rm build/plain.uc
 elif [ -f build/plain.uc ]; then
     mv build/plain.uc build/program.uc
 elif [ -f "${output}" ]; then
-    awk 'found && !/^```/ { print } /^The transcript failed due to an error/ { found = 1 }' "${output}" >&2
+    awk 'found && !/^```/ { print } /^The transcript failed due to an error/ { found = 1 }' "${output}" > build/error.txt
+    cat build/error.txt >&2
+    if [ -n "${INTEROP_CALLS:-}" ]; then
+        # An interactive UCM shows the code that the error is about in colour, which gives the error's columns.
+        {
+            if [ -n "${libraries}" ]; then
+                echo 'load build/library.u'
+                echo 'add'
+            fi
+            echo 'load main.u'
+        } | UNISON_LSP_ENABLED=false ucm --codebase "${codebase}" > build/coloured.txt 2>&1
+        awk -f "${worlds_dir}/compile-error.awk" build/error.txt build/coloured.txt >> "${INTEROP_CALLS}"
+    fi
     exit 1
 else
     cat build/build.log >&2

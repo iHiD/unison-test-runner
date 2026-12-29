@@ -36,4 +36,14 @@ if [ ! -f build/program.uc ]; then
     exit 1
 fi
 
-exec ucm run.compiled build/program.uc
+# A Unison program has no way to end with an exit code.
+# A program that sends its failure as @error_raised writes to this file, and the script then exits with 1.
+WORLDS_FAILED=$(mktemp) || exit 1
+export WORLDS_FAILED
+ucm run.compiled build/program.uc
+exit_code=$?
+if [ "${exit_code}" -eq 0 ] && [ -s "${WORLDS_FAILED}" ]; then
+    exit_code=1
+fi
+rm "${WORLDS_FAILED}"
+exit "${exit_code}"
