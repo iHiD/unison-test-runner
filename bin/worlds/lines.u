@@ -5,7 +5,7 @@ Worlds.linesStarted : Ref {IO} Nat
 Worlds.linesStarted = unsafe.coerceAbilities (_ -> IO.ref 0) "Worlds.linesStarted"
 
 -- The constructors of the program's types and base's, by the hash that a compiled program shows.
--- The build writes them to build/names.tsv, and the first value that needs them reads it.
+-- bin/worlds/install.sh and the build write them to build/names.tsv, and the first value that needs them reads it.
 Worlds.names : Ref {IO} (Optional [(Text, Text)])
 Worlds.names = unsafe.coerceAbilities (_ -> IO.ref None) "Worlds.names"
 

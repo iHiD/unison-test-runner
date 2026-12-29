@@ -61,13 +61,17 @@ It prints nothing if the program compiles.
 Unison gives a function no way to learn the line it was called from.
 A library that needs the line can put `preprocess.awk` in the folder.
 The script runs it over the libraries and `main.u`, and builds what it prints in place of `main.u`.
-`main.u` is built first as it was written, so UCM's errors show the program's own text.
+UCM loads `main.u` as it was written first, so its errors show the program's own text.
 If the changed code doesn't compile, the program built from the code as it was written is used.
 
 The build also makes a copy of `main.u` that sends each line it runs and each variable it sets, and builds that copy in its place.
 `bin/worlds/lines.awk` writes the copy, with a call to the tracer in `bin/worlds/lines.u` on a line of its own before each statement.
 A compiled Unison program keeps no line numbers, so the new lines change nothing that a student sees.
 If the copy doesn't compile, the build uses the program without it, and `bin/run-program.sh` doesn't announce `programs.executed_lines`.
+The Dockerfile adds the library in `bin/worlds` to the image's codebase with `bin/worlds/install.sh`, so a build doesn't load it again.
+`bin/worlds/install.sh` explains where it goes, so that `main.u` loads as it would without it.
+Each compile takes UCM a while, so the build compiles only the copy of `main.u` with every feature.
+If that copy doesn't compile, a second transcript builds the program without it.
 
 `./bin/run-program.sh <program-dir>` runs the built program once with `ucm run.compiled`.
 The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named pipes before it starts the script.
