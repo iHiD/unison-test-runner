@@ -1,0 +1,7 @@
+-- The build's copy of main.u calls these in place of base's printLine and print, with the line of the call,
+-- so each print reaches the engine as @stdout_written in place of the output.
+Worlds.printLine : Nat -> Text ->{IO, Exception} ()
+Worlds.printLine line text = Worlds.send ["@stdout_written", Nat.toText line, Worlds.escape (text ++ "\n")]
+
+Worlds.print : Nat -> Text ->{IO, Exception} ()
+Worlds.print line text = Worlds.send ["@stdout_written", Nat.toText line, Worlds.escape text]

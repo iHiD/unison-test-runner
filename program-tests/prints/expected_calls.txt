@@ -1,0 +1,9 @@
+@launched	tests.results_per_test	programs.stdout	programs.executed_lines	programs.structured_errors	programs.stdout_per_line
+program_started	0
+@stdout_written	3	making a greeting for maze\n
+@stdout_written	8	hello maze\n
+move	9
+@stdout_written	10	no new line; 
+@stdout_written	11	tab\there -- not a comment\n
+@stdout_written	12	a\n
+@stdout_written	12	b\n
